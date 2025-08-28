@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Expiration Classifier</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    body { font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial; margin: 24px; }
+    .card { max-width: 720px; margin: 0 auto; border: 1px solid #e5e7eb; border-radius: 14px; padding: 20px; }
+    .row { display: flex; gap: 12px; align-items: center; }
+    input[type=text] { flex: 1; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 10px; font-size: 16px; }
+    button { padding: 10px 14px; border: 1px solid #111827; background: #111827; color: white; border-radius: 10px; font-size: 15px; cursor: pointer; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .pill { display: inline-block; padding: 6px 10px; border-radius: 999px; font-size: 13px; border: 1px solid #e5e7eb; }
+    .ok { background: #ecfdf5; border-color: #10b981; color: #065f46; }
+    .warn { background: #fffbeb; border-color: #f59e0b; color: #92400e; }
+    .bad { background: #fef2f2; border-color: #ef4444; color: #7f1d1d; }
+    pre { background: #f9fafb; border: 1px solid #e5e7eb; padding: 12px; border-radius: 10px; overflow: auto; }
+    .muted { color: #6b7280; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>Item Expiration Decision</h2>
+    <div class="row" style="margin-top:12px;">
+      <input id="title" type="text" placeholder="e.g., canned beans, AA batteries, sunscreen, impact driver tool" />
+      <button id="go">Check</button>
+    </div>
+    <!-- <p class="muted" style="margin-top:8px;">Backend and frontend run on the same port.</p> -->
+    <div id="result" style="margin-top:18px; display:none;">
+      <div id="badge" class="pill">—</div>
+      <div style="margin-top:8px;"><strong id="answer"></strong></div>
+      <div style="margin-top:6px;" id="rationale"></div>
+      <div style="margin-top:6px;" class="muted" id="confidence"></div>
+      <ul id="assumptions" style="margin-top:10px;"></ul>
+      <ul id="regs" style="margin-top:6px;"></ul>
+      <details style="margin-top:10px;">
+        <summary>Raw JSON</summary>
+        <pre id="raw"></pre>
+      </details>
+    </div>
+  </div>
+
+  <script>
+    const el = (id) => document.getElementById(id);
+    const badge = el('badge'), ans = el('answer'), rat = el('rationale'), conf = el('confidence');
+    const ulA = el('assumptions'), ulR = el('regs'), raw = el('raw'), resBox = el('result');
+
+    function setBadge(kind) {
+      badge.className = 'pill';
+      if (kind === 'yes') badge.classList.add('ok');
+      else if (kind === 'no') badge.classList.add('bad');
+      else badge.classList.add('warn');
+      badge.textContent = (kind || 'varies').toUpperCase();
+    }
+    function li(text) { const li = document.createElement('li'); li.textContent = text; return li; }
+
+    async function classify(title) {
+      const btn = el('go'); btn.disabled = true;
+      try {
+        const r = await fetch('/api/expire', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title }) });
+        if (!r.ok) throw new Error('Request failed ' + r.status);
+        const data = await r.json();
+        setBadge(data.has_expiration || 'varies');
+        ans.textContent = `Result: ${data.has_expiration?.toUpperCase()}`;
+        rat.textContent = data.rationale || '';
+        conf.textContent = `Confidence: ${typeof data.confidence === 'number' ? data.confidence.toFixed(2) : '—'}`;
+        ulA.innerHTML = ''; (data.assumptions || []).forEach(t => ulA.appendChild(li('Assumption: ' + t)));
+        ulR.innerHTML = ''; (data.regulatory_notes || []).forEach(t => ulR.appendChild(li('Regulatory: ' + t)));
+        raw.textContent = JSON.stringify(data, null, 2);
+        resBox.style.display = 'block';
+      } catch (e) {
+        setBadge('varies'); ans.textContent = 'Error'; rat.textContent = String(e); conf.textContent = '';
+      } finally { btn.disabled = false; }
+    }
+
+    el('go').addEventListener('click', () => {
+      const title = el('title').value.trim();
+      if (title) classify(title);
+    });
+    el('title').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') el('go').click();
+    });
+  </script>
+</body>
+</html>
